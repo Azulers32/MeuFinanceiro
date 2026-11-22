@@ -251,6 +251,7 @@
   <label class="mut" style="display:flex;gap:6px;align-items:center;font-size:13px;margin-bottom:10px"><input type="checkbox" id="l-lembrar" checked> Lembrar neste dispositivo</label>
   <button class="btn pri" id="l-ok" style="width:100%">Entrar</button>
   <div class="msg neg hide" id="l-msg"></div>
+  <div class="mut" id="l-ver" style="text-align:center;font-size:12px;margin-top:12px"></div>
 </div></div>
 
 <header>
@@ -458,6 +459,7 @@
 </div>
   </section>
 </main>
+<footer id="rodape" class="mut" style="text-align:center;font-size:12px;padding:8px 16px 24px"></footer>
 
 <div class="modal hide" id="escopo" style="z-index:30"><div class="box">
   <h3 style="margin-top:0" id="esc-t"></h3>
@@ -519,7 +521,7 @@
   <div class="f"><label>Observações</label><input id="m-obs"></div>
   <div style="display:flex;gap:8px;justify-content:space-between;margin-top:8px">
     <button class="btn" id="m-del" style="color:var(--neg)">Excluir</button>
-    <span><button class="btn" id="m-cancel">Cancelar</button> <button class="btn pri" id="m-save">Salvar</button></span></div>
+    <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" id="m-cancel">Cancelar</button> <button class="btn" id="m-save-next">Salvar e próximo</button> <button class="btn pri" id="m-save">Salvar</button></span></div>
   <div class="msg hide" id="m-err" style="color:var(--neg)"></div>
 </div></div>
 <div class="modal hide" id="adiant" style="z-index:30"><div class="box">
@@ -636,7 +638,16 @@ window.addEventListener('offline', function () { if (S.todos.length) entrarOffli
 
 /* --- partida --- */
 function abrirApp() { fimCarga(); $('login').classList.add('hide'); if (S.fila.length) processarFila(); boot(false); }
+function mostrarVersao(v) { // versão publicada (definida em VERSAO no Code.gs)
+  var t = v && v.numero ? 'Versão ' + v.numero + (v.data ? ' · ' + v.data : '') : '';
+  ['rodape', 'l-ver'].forEach(function (id) { var el = $(id); if (el) el.textContent = t; });
+}
+function carregarVersao() {
+  var c = lsGet('fin_ver'); if (c) { try { mostrarVersao(JSON.parse(c)); } catch (e) {} } // mostra a última conhecida (vale também offline)
+  chamar('versao', [], 15000).then(function (v) { if (v) { lsSet('fin_ver', JSON.stringify(v)); mostrarVersao(v); } }).catch(function () {});
+}
 function iniciar() {
+  carregarVersao();
   setTimeout(function () { if (document.body.classList.contains('carregando')) { if (!S.token && !S.offline) mostrarLogin(''); else fimCarga(); } }, 25000); // segurança: nunca fica preso na tela de carregamento
   if (!temGAS()) { // cópia hospedada: instala como app
     var lk = document.createElement('link'); lk.rel = 'manifest'; lk.href = 'manifest.webmanifest'; document.head.appendChild(lk);
@@ -1003,6 +1014,7 @@ function abrirModal(l) {
   $('m-conta').value = l ? l.conta : ($('f-conta').value || (S.contas[0] ? S.contas[0].nome : ''));
   $('m-sit').value = l ? l.situacao || 'Pago' : 'Pago'; $('m-tags').value = l ? l.tags : ''; $('m-obs').value = l ? l.obs : '';
   $('m-del').classList.toggle('hide', !l); $('m-err').classList.add('hide');
+  $('m-save-next').classList.toggle('hide', !!l);
   $('m-rep-wrap').classList.toggle('hide', !!(l && l.grupo)); $('m-rep').value = '';
   var ehT = !!(l && l.transfId);
   $('m-tipo').value = ehT ? 'transf' : (l && l.valor > 0 ? 'receita' : 'despesa'); S.tipoAnt = $('m-tipo').value;
@@ -1053,6 +1065,7 @@ function previewSerie() {
 }
 $('m-ser-freq').addEventListener('change', previewSerie); $('m-ser-mais').addEventListener('input', previewSerie);
 $('m-cancel').onclick = function () { $('modal').classList.add('hide'); };
+$('m-save-next').onclick = function () { S.proximo = true; $('m-save').onclick(); S.proximo = false; };
 function perguntarEscopo(titulo, texto, cb, o) {
   o = o || {};
   $('esc-t').textContent = titulo; $('esc-p').textContent = texto;
@@ -1075,8 +1088,24 @@ function mudouPropagavel(r, p) { // só pergunta se algo que vale para a série 
   return ['descricao', 'categoria', 'conta', 'tags', 'obs', 'data', 'fatura', 'mesRef'].some(function (k) { return (p[k] || '') !== (r[k] || ''); }) || Number(p.valor) !== r.valor;
 }
 function gravarForm(payload) {
-  try { salvarLancamentoLocal(payload); $('modal').classList.add('hide'); } // já está na tela; a planilha é atualizada em segundo plano
+  var proximo = S.proximo; S.proximo = false;
+  try {
+    salvarLancamentoLocal(payload); // já está na tela; a planilha é atualizada em segundo plano
+    if (proximo) prepararProximo(payload); else $('modal').classList.add('hide');
+  }
   catch (e) { $('m-err').textContent = e.message || e; $('m-err').classList.remove('hide'); }
+}
+function prepararProximo(p) { // mantém o modal aberto para o próximo lançamento, aproveitando tipo, data, conta e categoria
+  S.editId = null; S.sitManual = false; S.anxPend = [];
+  $('m-titulo').textContent = 'Novo lançamento';
+  ['m-desc', 'm-valor', 'm-tags', 'm-obs', 'm-fat', 'm-mref'].forEach(function (id) { $(id).value = ''; });
+  $('m-rep').value = ''; $('m-anx-todas').checked = false;
+  $('m-err').classList.add('hide'); $('m-anx-err').classList.add('hide');
+  $('m-del').classList.add('hide'); $('m-adiant').classList.add('hide');
+  $('m-rep-wrap').classList.remove('hide');
+  montarSerieUI(null); autoSituacao(); aplicarTipo(); anxRender();
+  var box = $('modal').querySelector('.box'); if (box) box.scrollTop = 0;
+  $(p.tipo === 'transf' ? 'm-valor' : 'm-desc').focus();
 }
 $('m-save').onclick = function () {
   var tp = $('m-tipo').value, bruto = parseFloat($('m-valor').value);
