@@ -361,6 +361,7 @@
     <div class="card">
       <h3 style="margin:0 0 4px" id="tet-titulo"></h3>
       <p class="mut" style="margin:0 0 12px;font-size:13px">Defina quanto você quer gastar, no máximo, em cada categoria neste mês. Pendentes entram como previsão. Para remover um teto, apague o valor.</p>
+      <label class="mut" style="display:flex;align-items:center;gap:6px;font-size:13px;margin:0 0 12px"><input type="checkbox" id="tet-pend" checked> Contar pendentes e parcelas futuras no gasto (previsão)</label>
       <div class="grid" style="margin-bottom:12px">
         <div class="kpi"><small>Total dos tetos</small><b id="tet-k-teto">-</b></div>
         <div class="kpi"><small>Gasto nas categorias com teto</small><b id="tet-k-gasto">-</b></div>
@@ -546,7 +547,7 @@ var brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
 function fdata(iso) { var p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
 /* ---------- transporte + modo offline ---------- */
-var API_URL = 'https://script.google.com/macros/s/AKfycbyV6BkMn-IgIP72Xrvn0q8rPTq5tqM9NOOzCB5QaGrjb6pfKJvkgRUqUYJ_RdIoDkwNyw/exec'; // SÓ na cópia hospedada: cole aqui a URL /exec da implantação
+var API_URL = ''; // SÓ na cópia hospedada: cole aqui a URL /exec da implantação
 var OFFLINE_DIAS = 3, DISP_KEY = 'fin_disp', OK_KEY = 'fin_ok', FILA_KEY = 'fin_fila_v1', tOff;
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
@@ -1935,8 +1936,9 @@ function statusTeto(teto, g, prev) {
   return 'Ok';
 }
 var COR_TETO = { 'Estourou': 'neg', 'Vai estourar': 'warn', 'Atenção': 'warn', 'Ok': 'pos', 'Sem teto': 'mut' };
+function tetoContaPend() { return lsGet("fin_tet_pend") !== "0"; } // padrão: pendentes e parcelas futuras contam
 function calcTetos(mes) {
-  var neutras = catNeutras(), tipos = {}, gasto = {}, pend = {}, tetos = {};
+  var contar = tetoContaPend(), neutras = catNeutras(), tipos = {}, gasto = {}, pend = {}, tetos = {};
   S.contas.forEach(function (c) { tipos[c.nome] = c.tipo; });
   S.todos.forEach(function (l) { // mesmas regras do Resumo: só despesas pessoais (sem transferências, categorias neutras ou contas neutras)
     if (mesEf(l) !== mes || l.valor >= 0 || l.transfId || neutras[l.categoria] || tipos[l.conta] === NEUTRA) return;
@@ -1946,12 +1948,12 @@ function calcTetos(mes) {
   S.tetos.forEach(function (t) { if (t.mes === mes) tetos[t.categoria] = t.valor; });
   var nomes = {}; [gasto, pend, tetos].forEach(function (o) { Object.keys(o).forEach(function (k) { nomes[k] = 1; }); });
   var linhas = Object.keys(nomes).map(function (k) {
-    var teto = tetos[k] || 0, g = r2(gasto[k] || 0), p = r2(pend[k] || 0), prev = r2(g + p);
-    return { cat: k, teto: teto, gasto: g, pend: p, prev: prev, restante: teto ? r2(teto - g) : null, pct: teto ? g / teto * 100 : 0, status: statusTeto(teto, g, prev) };
+    var teto = tetos[k] || 0, g = r2(gasto[k] || 0), p = r2(pend[k] || 0), prev = r2(g + p), uso = contar ? prev : g;
+    return { cat: k, teto: teto, gasto: g, pend: p, prev: prev, uso: uso, restante: teto ? r2(teto - uso) : null, pct: teto ? uso / teto * 100 : 0, status: statusTeto(teto, uso, prev) };
   }).sort(function (a, b) { return (b.teto > 0) - (a.teto > 0) || (a.teto > 0 ? b.pct - a.pct : b.gasto - a.gasto); });
   var com = linhas.filter(function (x) { return x.teto > 0; });
   return {
-    linhas: linhas, totTeto: r2(com.reduce(function (a, x) { return a + x.teto; }, 0)), totGasto: r2(com.reduce(function (a, x) { return a + x.gasto; }, 0)),
+    linhas: linhas, totTeto: r2(com.reduce(function (a, x) { return a + x.teto; }, 0)), totGasto: r2(com.reduce(function (a, x) { return a + x.uso; }, 0)),
     estouradas: com.filter(function (x) { return x.status === 'Estourou'; }), riscos: com.filter(function (x) { return x.status === 'Vai estourar'; }),
     atencao: com.filter(function (x) { return x.status === 'Atenção'; })
   };
@@ -1985,7 +1987,7 @@ function carregarAvisos() {
     if (fonte) h += linhaAviso('📌', 'Você ainda não definiu tetos de gasto para <b>' + fmes(mes) + '</b>.', 'repetir', 'Repetir tetos de ' + fmes(fonte), true);
     else h += linhaAviso('📌', 'Defina um teto de gasto por categoria para acompanhar seus gastos.', 'tetos', 'Definir tetos');
   } else {
-    if (t.estouradas.length) h += linhaAviso('🚨', 'Você extrapolou o teto em <b>' + t.estouradas.length + ' categoria' + (t.estouradas.length > 1 ? 's' : '') + '</b>: ' + listaNomes(t.estouradas, function (x) { return '+' + brl.format(r2(x.gasto - x.teto)); }), 'tetos', 'Ver tetos', true);
+    if (t.estouradas.length) h += linhaAviso('🚨', 'Você extrapolou o teto em <b>' + t.estouradas.length + ' categoria' + (t.estouradas.length > 1 ? 's' : '') + '</b>: ' + listaNomes(t.estouradas, function (x) { return '+' + brl.format(r2(x.uso - x.teto)); }), 'tetos', 'Ver tetos', true);
     else h += linhaAviso('✅', 'Nenhum teto extrapolado em ' + fmes(mes), 'tetos', 'Ver tetos');
     var perto = t.riscos.concat(t.atencao);
     if (perto.length) h += linhaAviso('⏳', 'Perto do limite: ' + listaNomes(perto, function (x) { return x.status === 'Vai estourar' ? 'com os pendentes passa do teto' : Math.round(x.pct) + '% do teto'; }), '', '');
@@ -2033,6 +2035,7 @@ function repetirTetosLocal(mes) {
 /* --- aba Tetos --- */
 function carregarTetos() {
   var mes = $('mes').value, r = calcTetos(mes), fonte = !temTetos(mes) ? mesFonteTetos(mes) : '';
+  $('tet-pend').checked = tetoContaPend();
   $('tet-titulo').textContent = 'Tetos de gasto · ' + fmes(mes);
   $('tet-aviso').innerHTML = fonte ? '<div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:220px">📌 Nenhum teto definido para <b>' + fmes(mes) + '</b>. Quer repetir os tetos de <b>' + fmes(fonte) + '</b>?</span><button class="btn pri" id="tet-repetir">Repetir tetos de ' + fmes(fonte) + '</button></div>' : '';
   $('tet-k-teto').textContent = brl.format(r.totTeto); $('tet-k-gasto').textContent = brl.format(r.totGasto);
@@ -2048,6 +2051,7 @@ function carregarTetos() {
   var usados = {}; r.linhas.forEach(function (x) { usados[x.cat] = 1; });
   $('tet-add-cat').innerHTML = '<option value="">Escolha a categoria</option>' + S.categorias.filter(function (c) { return c.tipo !== 'Neutra' && !usados[c.nome]; }).map(function (c) { return '<option>' + esc(c.nome) + '</option>'; }).join('');
 }
+$('tet-pend').onchange = function () { lsSet('fin_tet_pend', $('tet-pend').checked ? '1' : '0'); renderAtual(); };
 $('tet-aviso').onclick = function (e) { if (e.target.closest('#tet-repetir')) repetirTetosLocal($('mes').value); };
 $('tet-corpo').onchange = function (e) {
   var el = e.target; if (!el.classList.contains('teto-in')) return;
