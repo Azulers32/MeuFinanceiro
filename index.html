@@ -239,7 +239,7 @@
   .modal{align-items:flex-end;padding:0}
   .modal .box{max-width:560px;border-radius:16px 16px 0 0;max-height:92vh;max-height:92dvh;
       padding:16px 14px calc(16px + env(safe-area-inset-bottom,0px))}
-  #modal .box > div:has(> #m-del){position:sticky;bottom:0;z-index:2;background:var(--card);
+  #modal .box > div:has(#m-del){position:sticky;bottom:0;z-index:2;background:var(--card);
       margin:8px -14px 0;padding:10px 14px;border-top:1px solid var(--bd)}
 }
 </style>
@@ -521,7 +521,7 @@
   <div class="f"><label>Tags</label><input id="m-tags"></div>
   <div class="f"><label>Observações</label><input id="m-obs"></div>
   <div style="display:flex;gap:8px;justify-content:space-between;margin-top:8px">
-    <button class="btn" id="m-del" style="color:var(--neg)">Excluir</button>
+    <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="m-del" style="color:var(--neg)">Excluir</button> <button class="btn hide" id="m-dup" title="Abre um novo lançamento com os dados deste, na data de hoje, para você ajustar antes de salvar">📄 Duplicar</button></span>
     <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" id="m-cancel">Cancelar</button> <button class="btn" id="m-save-next">Salvar e próximo</button> <button class="btn pri" id="m-save">Salvar</button></span></div>
   <div class="msg hide" id="m-err" style="color:var(--neg)"></div>
 </div></div>
@@ -1102,7 +1102,7 @@ function prepararProximo(p) { // mantém o modal aberto para o próximo lançame
   ['m-desc', 'm-valor', 'm-tags', 'm-obs', 'm-fat', 'm-mref'].forEach(function (id) { $(id).value = ''; });
   $('m-rep').value = ''; $('m-anx-todas').checked = false;
   $('m-err').classList.add('hide'); $('m-anx-err').classList.add('hide');
-  $('m-del').classList.add('hide'); $('m-adiant').classList.add('hide');
+  $('m-del').classList.add('hide'); $('m-dup').classList.add('hide'); $('m-adiant').classList.add('hide');
   $('m-rep-wrap').classList.remove('hide');
   montarSerieUI(null); autoSituacao(); aplicarTipo(); anxRender();
   var box = $('modal').querySelector('.box'); if (box) box.scrollTop = 0;
@@ -2861,6 +2861,39 @@ $('tb').addEventListener('click', function (e) { // clique no 📎 da lista
   if (a.length === 1) anxBaixar(a[0].id); else { var tr = t.closest('tr'); if (tr && S.lanc[+tr.dataset.i]) abrirModal(S.lanc[+tr.dataset.i]); }
 }, true);
 $('f-anexo').onchange = carregarLanc;
+
+/* ---------- duplicar lançamento ----------
+ * Diferente do "Repetir" (que cria a série na hora), o Duplicar só abre um NOVO lançamento
+ * pré-preenchido com os dados do original, na data de hoje. Nada é gravado até você clicar em Salvar,
+ * e tudo pode ser alterado antes (tipo, valor, conta, data, repetir…). O original não é tocado.
+ */
+var _dupAbrirModal = abrirModal;
+abrirModal = function (l) {
+  _dupAbrirModal(l);
+  $('m-dup').classList.toggle('hide', !l); // só aparece ao abrir um lançamento existente
+};
+function duplicarLanc(l) {
+  if (!l) return;
+  abrirModal(l); // preenche tudo a partir do original (inclusive origem/destino de transferência)
+  S.editId = null; S.serieUI = null; S.sitManual = false; S.nManual = false; S.anxPend = [];
+  $('m-titulo').textContent = 'Novo lançamento (cópia de "' + (l.descricao || (l.transfId ? 'transferência' : 'lançamento')) + '")';
+  $('m-data').value = hojeISO();
+  $('m-tipo').disabled = false; // na cópia dá para trocar o tipo à vontade
+  $('m-fat').value = ''; $('m-mref').value = ''; // fatura/mês de ref. eram da data antiga: recalcula pela nova data
+  $('m-rep').value = ''; $('m-rep-wrap').classList.remove('hide');
+  $('m-del').classList.add('hide'); $('m-dup').classList.add('hide'); $('m-adiant').classList.add('hide');
+  $('m-save-next').classList.remove('hide');
+  $('m-err').classList.add('hide'); $('m-anx-err').classList.add('hide'); $('m-anx-todas').checked = false;
+  montarSerieUI(null); autoSituacao(); S.tipoAnt = $('m-tipo').value; aplicarTipo(); anxRender();
+  var box = $('modal').querySelector('.box'); if (box) box.scrollTop = 0;
+  toast('Cópia aberta com a data de hoje. Ajuste o que quiser e clique em Salvar.', false);
+  $('m-valor').focus();
+}
+$('m-dup').onclick = function () {
+  var l = S.editId ? acharPorId(S.editId) : null;
+  if (l) duplicarLanc(l);
+};
+
 $('f-limpar').addEventListener('click', function () { $('f-anexo').checked = false; carregarLanc(); });
 try { window.addEventListener('beforeunload', function (e) { if (S.filaSemSalvar) { e.preventDefault(); e.returnValue = ''; } }); } catch (e) {}
 /* ---------- dispositivos lembrados ---------- */
